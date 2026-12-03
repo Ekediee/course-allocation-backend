@@ -1446,3 +1446,29 @@ def get_allocations_by_session_route():
         return jsonify({"error": error}), 400
 
     return jsonify(data), 200
+
+
+@allocation_bp.route('/by-session-semester-name', methods=['GET'])
+def get_allocations_by_session_semester_name_route():
+    """
+    Fetches course allocations filtered by session name (e.g., '2025/2026')
+    and optional semester name ('First Semester', 'Second Semester', 'Summer Semester'),
+    grouped by semester, then by program.
+    No authentication required.
+    """
+    session_name = request.args.get('session', type=str)
+    semester_name = request.args.get('semester', type=str)
+
+    if not session_name or not session_name.strip():
+        return jsonify({"error": "session query parameter is required."}), 400
+
+    data, error = allocation_service.get_allocations_by_session_and_semester_names(
+        session_name, semester_name
+    )
+
+    if error:
+        if "not found" in error.lower():
+            return jsonify({"error": error}), 404
+        return jsonify({"error": error}), 400
+
+    return jsonify(data), 200

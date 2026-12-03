@@ -865,3 +865,128 @@ def get_allocations_by_session_and_semester(session_id, semester_id=None):
     return result, None
 
 
+def get_allocations_by_session_and_semester_names(session_name, semester_name=None):
+    """
+    Resolves session name (format: 'YYYY/YYYY') and optional semester name
+    ('First Semester', 'Second Semester', or 'Summer Semester') to their
+    respective database records, then returns course allocations grouped by
+    semester and program, including class_option.
+    """
+    import re
+    from collections import defaultdict
+
+    cleaned_session = (session_name or "").strip()
+    if not cleaned_session:
+        return None, "session query parameter is required."
+
+    if not re.fullmatch(r"\d{4}/\d{4}", cleaned_session):
+        return None, "Invalid session format. Expected format: YYYY/YYYY (e.g., 2025/2026)."
+
+    session = AcademicSession.query.filter_by(name=cleaned_session).first()
+    if not session:
+        return None, f"Academic session '{cleaned_session}' not found."
+
+    semester_id = None
+    if semester_name is not None and semester_name.strip() != "":
+        allowed_semesters = {
+            "first semester": "First Semester",
+            "second semester": "Second Semester",
+            "summer semester": "Summer Semester",
+        }
+        canonical_semester = allowed_semesters.get(semester_name.strip().lower())
+        if not canonical_semester:
+            return (
+                None,
+                "Invalid semester name. Allowed values are: 'First Semester', 'Second Semester', 'Summer Semester'.",
+            )
+
+        semester = Semester.query.filter_by(name=canonical_semester).first()
+        if not semester:
+            return None, f"Semester '{canonical_semester}' not found."
+        semester_id = semester.id
+
+    query = (
+        CourseAllocation.query
+        .join(CourseAllocation.program_course)
+        .filter(CourseAllocation.session_id == session.id)
+    )
+
+    if semester_id is not None:
+        query = query.filter(CourseAllocation.semester_id == semester_id)
+
+    allocations = query.all()
+
+    semester_map = defaultdict(lambda: {
+        "id": None,
+        "name": None,
+        "programs": defaultdict(lambda: {
+            "id": None,
+            "name": None,
+            "courses": []
+        })
+    })
+
+    for alloc in allocations:
+        pc = alloc.program_course
+        course = pc.course if pc else None
+        prog = pc.program if pc else None
+        sem = alloc.semester or (pc.semester if pc else None)
+
+        if not pc or not course or not prog or not sem:
+            continue
+
+        lecturer_data = None
+        if alloc.lecturer_profile:
+            lec_name = None
+            if alloc.lecturer_profile.user_account:
+                if isinstance(alloc.lecturer_profile.user_account, list):
+                    lec_name = alloc.lecturer_profile.user_account[0].name if alloc.lecturer_profile.user_account else None
+                else:
+                    lec_name = getattr(alloc.lecturer_profile.user_account, 'name', None)
+
+            lecturer_data = {
+                "id": alloc.lecturer_profile.id,
+                "staff_id": alloc.lecturer_profile.staff_id,
+                "name": lec_name
+            }
+
+        sem_entry = semester_map[sem.id]
+        sem_entry["id"] = sem.id
+        sem_entry["name"] = sem.name
+
+        prog_entry = sem_entry["programs"][prog.id]
+        prog_entry["id"] = prog.id
+        prog_entry["name"] = prog.name
+
+        prog_entry["courses"].append({
+            "allocation_id": alloc.id,
+            "course_id": course.id,
+            "code": course.code,
+            "title": course.title,
+            "unit": course.units,
+            "group_name": alloc.group_name,
+            "class_option": alloc.class_option,
+            "lecturer": lecturer_data
+        })
+
+    result_semesters = []
+    for sem_id, sem_val in semester_map.items():
+        programs_list = list(sem_val["programs"].values())
+        result_semesters.append({
+            "id": sem_val["id"],
+            "name": sem_val["name"],
+            "programs": programs_list
+        })
+
+    result = {
+        "session": {
+            "id": session.id,
+            "name": session.name
+        },
+        "semesters": result_semesters
+    }
+
+    return result, None
+
+
+

@@ -193,3 +193,94 @@ def test_get_allocations_invalid_semester_id(test_client):
     data = response.get_json()
     assert "error" in data
 
+
+def test_get_allocations_by_session_and_semester_name_success(test_client):
+    """Should return 200 with allocations grouped by semester then program including class_option when valid session and semester names are provided."""
+    alloc = CourseAllocation.query.first()
+    alloc.class_option = "Main"
+    db.session.commit()
+
+    response = test_client.get('/api/v1/allocation/by-session-semester-name?session=2024/2025&semester=First%20Semester')
+    assert response.status_code == 200
+
+    data = response.get_json()
+    assert data["session"]["name"] == "2024/2025"
+    assert len(data["semesters"]) == 1
+    assert data["semesters"][0]["name"] == "First Semester"
+    assert len(data["semesters"][0]["programs"]) == 1
+
+    program_data = data["semesters"][0]["programs"][0]
+    assert program_data["name"] == "B.Sc. Computer Science"
+    assert len(program_data["courses"]) == 1
+
+    course_data = program_data["courses"][0]
+    assert course_data["code"] == "COSC101"
+    assert course_data["title"] == "Intro to CS"
+    assert course_data["unit"] == 3
+    assert course_data["class_option"] == "Main"
+    assert course_data["lecturer"]["name"] == "Dr. HOD"
+    assert course_data["lecturer"]["staff_id"] == "HOD001"
+
+
+def test_get_allocations_by_session_name_only_success(test_client):
+    """Should return 200 with allocations for all semesters in the session when semester is omitted."""
+    response = test_client.get('/api/v1/allocation/by-session-semester-name?session=2024/2025')
+    assert response.status_code == 200
+
+    data = response.get_json()
+    assert data["session"]["name"] == "2024/2025"
+    assert len(data["semesters"]) >= 1
+    assert "class_option" in data["semesters"][0]["programs"][0]["courses"][0]
+
+
+def test_get_allocations_by_session_semester_name_case_insensitive(test_client):
+    """Should accept case-insensitive and whitespace-trimmed session and semester names."""
+    response = test_client.get('/api/v1/allocation/by-session-semester-name?session=%202024/2025%20&semester=%20first%20semester%20')
+    assert response.status_code == 200
+
+    data = response.get_json()
+    assert data["session"]["name"] == "2024/2025"
+    assert len(data["semesters"]) == 1
+    assert data["semesters"][0]["name"] == "First Semester"
+
+
+def test_get_allocations_by_session_semester_name_missing_session(test_client):
+    """Should return 400 when session query parameter is missing."""
+    response = test_client.get('/api/v1/allocation/by-session-semester-name')
+    assert response.status_code == 400
+    data = response.get_json()
+    assert "error" in data
+
+
+def test_get_allocations_by_session_semester_name_invalid_session_format(test_client):
+    """Should return 400 when session format is not YYYY/YYYY."""
+    response = test_client.get('/api/v1/allocation/by-session-semester-name?session=2024-2025')
+    assert response.status_code == 400
+    data = response.get_json()
+    assert "error" in data
+
+
+def test_get_allocations_by_session_semester_name_session_not_found(test_client):
+    """Should return 404 when session name does not exist."""
+    response = test_client.get('/api/v1/allocation/by-session-semester-name?session=2099/2100')
+    assert response.status_code == 404
+    data = response.get_json()
+    assert "error" in data
+
+
+def test_get_allocations_by_session_semester_name_invalid_semester(test_client):
+    """Should return 400 when semester name is not one of the allowed canonical names."""
+    response = test_client.get('/api/v1/allocation/by-session-semester-name?session=2024/2025&semester=Third%20Semester')
+    assert response.status_code == 400
+    data = response.get_json()
+    assert "error" in data
+
+
+def test_get_allocations_by_session_semester_name_semester_not_found(test_client):
+    """Should return 404 when allowed semester name does not exist in database."""
+    response = test_client.get('/api/v1/allocation/by-session-semester-name?session=2024/2025&semester=Summer%20Semester')
+    assert response.status_code == 404
+    data = response.get_json()
+    assert "error" in data
+
+
